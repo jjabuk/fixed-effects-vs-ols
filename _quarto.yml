@@ -1,0 +1,56 @@
+project:
+  type: book
+  # GitHub Pages serves this folder directly from the branch — no Actions, no
+  # build step. Whatever is committed here is what the site shows.
+  output-dir: docs
+  # `quarto render` wipes the output directory, so anything that has to survive
+  # in docs/ must be declared here. .nojekyll tells GitHub Pages to serve the
+  # files as they are instead of running them through Jekyll first.
+  resources:
+    - .nojekyll
+
+execute:
+  # freeze: auto re-runs a chunk only when its source changes. Rendering happens
+  # locally, where the data is, so there is no reason to freeze harder than that
+  # — and "auto" avoids the trap where an edit to a title silently does nothing.
+  # _freeze/ is a local cache and is not committed.
+  freeze: auto
+  echo: false
+  warning: false
+  message: false
+
+book:
+  title: "Does raising a credit limit cause delinquency?"
+  subtitle: "Fixed effects vs OLS on 3.4 million account-months of card data"
+  description: >
+    A limit increase goes to customers the lender already trusts, so the portfolio
+    correlation says the opposite of the truth. Ten short chapters on what changes when you
+    stop comparing accounts with each other and start comparing each account with itself.
+  search: false
+  page-navigation: true
+  chapters:
+    - index.qmd
+    - 01-naive.qmd
+    - 02-not-comparable.qmd
+    - 03-what-a-control-does.qmd
+    - 04-trying-harder.qmd
+    - 05-subtracting.qmd
+    - 06-which-accounts.qmd
+    - 07-month-effects.qmd
+    - 08-convergence.qmd
+    - 09-why-believe.qmd
+    - 10-what-it-is.qmd
+
+# The default graphics device drops UTF-8 punctuation (em-dashes come out as
+# <U+2014> inside plots). ragg renders it correctly.
+knitr:
+  opts_chunk:
+    dev: "ragg_png"
+
+format:
+  html:
+    theme: cosmo
+    toc: true
+    toc-depth: 2
+    fig-width: 8.5
+    fig-height: 4.4

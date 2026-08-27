@@ -1,0 +1,110 @@
+---
+title: "Trying harder does not rescue it"
+subtitle: "Five specifications, and no rule for when to stop"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+m_ols  <- feols(dpd30 ~ raised, data = d, cluster = ~SK_ID_PREV)
+m_twfe <- feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE, data = d, cluster = ~SK_ID_PREV)
+d[, util_acc := mean(utilization, na.rm = TRUE), by = SK_ID_PREV]
+d[, month_f  := factor(MONTHS_BALANCE)]
+br <- c(-0.001, 0.001, seq(0.1, 1.0, 0.1), 2)
+```
+
+One control is a weak test. Give the control a flexible shape — twelve bands rather than a
+straight line — then add the account's average utilisation, then a dummy for every calendar
+month, and watch what the estimate does.
+
+```{r}
+#| echo: true
+d[, util_bin := cut(utilization, br)]
+d[, acc_bin  := cut(util_acc, br)]
+
+specs <- list(
+  "no controls"                  = dpd30 ~ raised,
+  "+ utilisation"                = dpd30 ~ raised + utilization,
+  "+ utilisation in 12 bands"    = dpd30 ~ raised + util_bin,
+  "+ account average, banded"    = dpd30 ~ raised + util_bin + acc_bin,
+  "+ calendar month dummies"     = dpd30 ~ raised + util_bin + acc_bin + month_f)
+
+ladder <- rbindlist(lapply(names(specs), function(nm) {
+  m <- feols(specs[[nm]], data = d, cluster = ~SK_ID_PREV)
+  data.table(spec = nm, est = est(m), se = sef(m))
+}))
+```
+
+```{r}
+#| label: fig-ladder
+#| fig-cap: "Five specifications, each with more control than the last."
+#| fig-height: 4.4
+ladder[, spec := factor(spec, levels = rev(spec))]
+
+ggplot(ladder, aes(est, spec)) +
+  annotate("rect", xmin = -Inf, xmax = 0, ymin = -Inf, ymax = Inf,
+           fill = pal$accent, alpha = 0.05) +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.5) +
+  geom_vline(xintercept = est(m_twfe), colour = pal$main,
+             linewidth = 0.8, linetype = "22") +
+  geom_errorbar(aes(xmin = est - 1.96 * se, xmax = est + 1.96 * se),
+                width = 0.15, colour = pal$mid, linewidth = 0.6, orientation = "y") +
+  geom_point(size = 3.2, colour = pal$accent) +
+  geom_text(aes(label = sprintf("%+.3f", est)), vjust = -1.3, size = 3.2,
+            fontface = "bold", colour = pal$ink) +
+  annotate("text", x = est(m_twfe), y = 0.55, hjust = 1.04, size = 3.2,
+           fontface = "bold", colour = pal$main,
+           label = sprintf("the answer: %+.3f pp \u2192", est(m_twfe))) +
+  scale_x_continuous(labels = label_number(accuracy = 0.5, suffix = " pp")) +
+  expand_limits(y = 0.3, x = 0.25) +
+  labs(title = "More control does not mean closer to the truth",
+       subtitle = "Each row adds control to the row above it. The estimate wanders; none of them crosses.",
+       x = "Effect on 30+ day delinquency", y = NULL,
+       caption = "Dashed line: the within-account estimate from chapter 4.")
+```
+
+Watch what the estimate does rather than where it ends up. The single linear control pulls it
+to `r n1(ladder[2]$est)` pp — closer to the truth. Letting that same control bend into twelve
+bands pushes it back out to `r n1(ladder[3]$est)` pp, **further from the answer than having no
+control at all**. The last two rows land at `r n1(ladder[4]$est)` and `r n1(ladder[.N]$est)` pp.
+
+The estimate moves every time. It does not move in a direction. And every row reports a
+t-statistic past `r n0(min(abs(ladder$est / ladder$se)), 0)`.
+
+## Why it stops
+
+A control removes the part of the difference that runs **through the variable you measured**.
+It cannot touch the part that runs through anything else.
+
+The lender did not decide who gets an increase by looking at utilisation. It used an internal
+assessment — repayment history, an application score, whatever else sits in its systems. None
+of that is in this dataset. There is no column for it, so no `+ variable` can subtract it.
+
+::: {.callout-important}
+## The confounder here is not a missing column, it is an unmeasured judgement
+Controlling for observables answers: *among accounts that look alike on the things I wrote
+down, what is the difference?* If the lender's decision rested on something you never wrote
+down, accounts that look alike to you were still sorted by the lender on something else.
+
+Notice what the chart above does **not** give you: any signal about which row to believe. Each
+one moves the number, none announces itself as the right one, and the sequence does not
+converge on anything. Adding a control to a model with an unobserved confounder has no
+guaranteed direction — it can close part of the bias or open more of it, and from inside the
+regression output the two look identical.
+
+This is the part worth carrying away. The instinct that a model with more controls is a better
+model has nothing behind it here.
+:::
+
+The way out is not a better control. It is a comparison that does not need one:
+[compare an account with itself](05-subtracting.qmd).
+
+The way out is not a better control. [It is a different comparison](05-subtracting.qmd).
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("04-trying-harder.qmd")
+```

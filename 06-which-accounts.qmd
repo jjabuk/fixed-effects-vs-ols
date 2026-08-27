@@ -1,0 +1,79 @@
+---
+title: "Which accounts answer the question"
+subtitle: "A flat line carries no information about a slope"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+d[, y_dm := dpd30  - mean(dpd30),  by = SK_ID_PREV]
+d[, x_dm := raised - mean(raised), by = SK_ID_PREV]
+```
+
+A slope answers one question: **when the treatment moves, how much does the outcome move?**
+
+So an account whose treatment never moves has no answer to give. It sat at `raised = 0` in
+every single month, and after subtracting its own average it sits at zero in every month
+still. Multiply that by anything and you get zero. It cannot push the slope up or down.
+
+That is not a quirk of the software. It is what "compare an account with itself" means: an
+account that was never treated has no *itself before* and *itself after* to compare.
+
+```{r}
+#| label: fig-var
+#| fig-cap: "Ten accounts. The demeaned treatment is what the regression actually multiplies against the outcome."
+#| fig-height: 4.0
+set.seed(7)
+picks <- c(sample(unique(d[treated == 0L]$SK_ID_PREV), 5),
+           sample(unique(d[treated == 1L]$SK_ID_PREV), 5))
+ex <- d[SK_ID_PREV %in% picks, .(SK_ID_PREV, MONTHS_BALANCE, treated, x_dm)]
+ex[, grp := fifelse(treated == 1L, "limit was raised: something to compare",
+                    "limit never raised: nothing to compare")]
+
+ggplot(ex, aes(MONTHS_BALANCE, x_dm, group = SK_ID_PREV)) +
+  geom_hline(yintercept = 0, colour = "grey45", linewidth = 0.5) +
+  geom_line(aes(colour = grp), linewidth = 0.8, alpha = 0.85) +
+  facet_wrap(~grp) +
+  scale_colour_manual(values = c("limit never raised: nothing to compare" = pal$mid,
+                                 "limit was raised: something to compare" = pal$main),
+                      guide = "none") +
+  labs(title = "A flat line carries no information about a slope",
+       subtitle = "Treatment after each account's own average has been subtracted",
+       x = "Calendar month", y = "Demeaned treatment",
+       caption = "Five accounts of each kind, drawn at random.")
+```
+
+The left panel is five flat lines on zero. Those accounts are in the regression, they are
+counted in the sample size, and they move the estimate by exactly nothing.
+
+```{r}
+#| label: tbl-var
+#| tbl-cap: "How much of the data has anything to say about the slope"
+v <- d[, .(rows = .N, moved = sum(x_dm != 0)), by = treated]
+v[, `:=`(Group = fifelse(treated == 1L, "limit was raised", "limit never raised"),
+         `Share of all rows` = paste0(n0(100 * rows / sum(rows), 1), "%"))]
+v[, `Rows where treatment moves` := fifelse(moved == 0, "none", nk(moved))]
+v[order(treated), .(Group, `Share of all rows`, `Rows where treatment moves`)]
+```
+
+So `r n0(100 * v[treated == 0]$rows / sum(v$rows), 1)`% of the panel is along for the ride.
+The whole estimate rests on the other `r n0(100 * v[treated == 1]$rows / sum(v$rows), 1)`%.
+
+Two things follow, and both matter later.
+
+**This is an effect on the treated.** It describes what happened to accounts that actually got
+an increase. It is not a claim about what would happen if you raised limits at random across
+the book — those are different quantities, and only the first one is in this data.
+
+**The never-treated accounts are not a comparison group here.** They are not what the treated
+accounts are being measured against; each treated account is measured against its own past.
+The never-treated earn their keep in [the next chapter](07-month-effects.qmd), for a different job
+entirely.
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("06-which-accounts.qmd")
+```

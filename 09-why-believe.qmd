@@ -1,0 +1,123 @@
+---
+title: "Why believe it"
+subtitle: "Two checks: does it behave like a real effect?"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+m_twfe <- feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE, data = d, cluster = ~SK_ID_PREV)
+```
+
+The number is small and it came out of a long chain of subtractions. Two checks are worth
+running before trusting it, and both ask the same thing: **does it behave the way a real effect
+would behave?**
+
+## It appears only after the increase
+
+If this were selection dressed up as an effect — accounts already drifting into trouble, and the
+lender happening to raise their limits — the drift would be visible *before* the event too. So
+estimate a separate coefficient for each month around the increase instead of one average.
+
+```{r}
+#| echo: true
+ks <- setdiff(-6:8, -1)                     # month -1 is the baseline
+for (kk in ks) d[, paste0("m", kk + 9) := as.integer(!is.na(k) & k == kk)]
+terms_ <- paste0("m", ks + 9)
+
+by_month <- feols(
+  as.formula(paste("dpd30 ~", paste(terms_, collapse = " + "),
+                   "| SK_ID_PREV + MONTHS_BALANCE")),
+  data = d, cluster = ~SK_ID_PREV)
+
+prof <- data.table(k = ks, est = 100 * coef(by_month)[terms_], se = 100 * se(by_month)[terms_])
+prof <- rbind(prof, data.table(k = -1L, est = 0, se = 0))[order(k)]
+```
+
+```{r}
+#| label: fig-timing
+#| fig-cap: "One coefficient per month around the increase, relative to the month before it."
+#| fig-height: 4.2
+ggplot(prof, aes(k, est)) +
+  annotate("rect", xmin = 0.5, xmax = Inf, ymin = -Inf, ymax = Inf,
+           fill = pal$accent, alpha = 0.06) +
+  geom_hline(yintercept = 0, colour = "grey45", linewidth = 0.5) +
+  geom_vline(xintercept = 0.5, colour = pal$accent, linewidth = 0.6, linetype = "22") +
+  geom_ribbon(aes(ymin = est - 1.96 * se, ymax = est + 1.96 * se),
+              fill = pal$light, alpha = 0.7) +
+  geom_line(colour = pal$main, linewidth = 0.9) +
+  geom_point(size = 2.4, colour = pal$main) +
+  annotate("text", x = -6, y = max(prof$est) * 0.92, hjust = 0, size = 3.3,
+           fontface = "bold", colour = "grey35", label = "before: nothing") +
+  annotate("text", x = 1.2, y = max(prof$est) * 0.92, hjust = 0, size = 3.3,
+           fontface = "bold", colour = pal$accent, label = "after: it builds") +
+  scale_x_continuous(breaks = seq(-6, 8, 2)) +
+  scale_y_continuous(labels = label_number(accuracy = 0.05, suffix = " pp")) +
+  labs(title = "Nothing happens until the limit goes up",
+       subtitle = "Then arrears climb for eight months and keep climbing",
+       x = "Months from the limit increase", y = "Effect on 30+ day delinquency",
+       caption = "Shaded band: 95% interval. Month -1 is the baseline, fixed at zero by construction.")
+```
+
+Every coefficient before the event sits within
+±`r n0(max(abs(prof[k %between% c(-6, -2)]$est)), 3)` pp of zero and none is significant. After
+it, the effect grows month by month to `r n1(prof[k == 8]$est)` pp.
+
+That shape is hard to fake. Selection produces a gap that is already there; it does not wait
+for the event and then ramp up over eight months.
+
+## A bigger increase does more damage
+
+The second check is dose. If limits cause arrears, doubling the size of the increase should do
+more than a 20% bump.
+
+```{r}
+#| echo: true
+dose <- function(mask, label) {
+  m <- feols(dpd30 ~ post | SK_ID_PREV + MONTHS_BALANCE, data = d[mask], cluster = ~SK_ID_PREV)
+  data.table(band = label, est = 100 * coef(m)[["post"]], se = 100 * se(m)[["post"]],
+             accounts = uniqueN(d[mask][treated == 1]$SK_ID_PREV))
+}
+# Controls carry multiple = NA and stay in every band; only the treated group changes.
+doses <- rbindlist(list(
+  dose(is.na(d$multiple) | d$multiple <= 1.5,                    "up to 1.5x"),
+  dose(is.na(d$multiple) | d$multiple %between% c(1.5, 2.5),     "1.5x to 2.5x"),
+  dose(is.na(d$multiple) | d$multiple > 2.5,                     "more than 2.5x")))
+```
+
+```{r}
+#| label: fig-dose
+#| fig-cap: "The same model, run separately by how large the increase was."
+#| fig-height: 3.8
+doses[, band := factor(band, levels = band)]
+
+ggplot(doses, aes(band, est, size = accounts)) +
+  geom_hline(yintercept = 0, colour = "grey45", linewidth = 0.5) +
+  geom_errorbar(aes(ymin = est - 1.96 * se, ymax = est + 1.96 * se),
+                width = 0.12, colour = pal$mid, linewidth = 0.6, show.legend = FALSE) +
+  geom_point(colour = pal$main, alpha = 0.85) +
+  geom_text(aes(label = sprintf("%+.3f pp", est)), vjust = -2.1, size = 3.4,
+            fontface = "bold", colour = pal$ink, show.legend = FALSE) +
+  scale_size_continuous(range = c(4, 10), name = "treated accounts",
+                        labels = label_number(big.mark = " ")) +
+  scale_y_continuous(labels = label_number(accuracy = 0.05, suffix = " pp"),
+                     expand = expansion(mult = c(0.08, 0.22))) +
+  labs(title = "More limit, more arrears",
+       subtitle = "Effect estimated separately within each band of increase size",
+       x = "Size of the increase", y = "Effect on 30+ day delinquency",
+       caption = "Never-treated accounts stay in all three bands; only the treated group is split.")
+```
+
+`r n1(doses[1]$est)` pp for a small increase, `r n1(doses[.N]$est)` pp for a large one — about
+`r n0(doses[.N]$est / doses[1]$est, 1)` times as much. A monotone dose response is another thing
+ordinary customer selection does not produce.
+
+One question left: [what exactly is this number?](10-what-it-is.qmd)
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("09-why-believe.qmd")
+```

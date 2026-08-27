@@ -1,0 +1,101 @@
+---
+title: "What a month effect is"
+subtitle: "The second fixed effect, and why this data needs one"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+m_fe   <- feols(dpd30 ~ raised | SK_ID_PREV, data = d, cluster = ~SK_ID_PREV)
+m_twfe <- feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE, data = d, cluster = ~SK_ID_PREV)
+```
+
+[Chapter 5](05-subtracting.qmd) removed everything constant about a customer. One thing it did
+not remove is everything happening *outside* the customer.
+
+Accounts are not observed over the same calendar months. If arrears drift over time — a
+seasonal pattern, a change in collections practice, the way this sample was assembled — then
+an account's before and after sit in different conditions, and the difference between them
+picks that up.
+
+Chapter 3 removed one thing per account. Now we add one thing per month:
+
+$$
+y_{it} \;=\; \beta\, x_{it} \;+\; \alpha_i \;+\; \gamma_t \;+\; \varepsilon_{it}
+$$
+
+The two terms do opposite jobs. $\alpha_i$ is one number per **account**, the same in every
+month — how risky this customer is in general. $\gamma_t$ is one number per **month**, the same
+for every account — how bad that month was for everybody.
+
+Why the second one is not optional here: accounts are not all observed over the same calendar
+months. An account's "before" and "after" sit in different stretches of time. If the general
+level of arrears drifts across those stretches, part of the before-and-after difference is just
+the calendar moving, and the estimate charges it to the limit increase.
+
+The model can measure that drift, because most accounts never had a limit raised. Whatever
+moves in them is not treatment — it is the month. Those are the same accounts that
+[chapter 6](06-which-accounts.qmd) showed contribute nothing to the slope. Here is the job they
+were being kept for.
+
+```{r}
+#| label: fig-months
+#| fig-cap: "The estimated month effects, and the size of the treatment effect for comparison."
+#| fig-height: 4.0
+g <- fixef(m_twfe)$MONTHS_BALANCE
+g <- data.table(month = as.integer(names(g)), gamma = 100 * g)[order(month)]
+g[, gamma := gamma - gamma[.N]]   # anchor at the last month so the level is readable
+
+ggplot(g, aes(month, gamma)) +
+  geom_hline(yintercept = 0, colour = "grey45", linewidth = 0.5) +
+  annotate("rect", xmin = -Inf, xmax = Inf, ymin = 0, ymax = est(m_twfe),
+           fill = pal$accent, alpha = 0.25) +
+  geom_line(colour = pal$main, linewidth = 0.9) +
+  annotate("text", x = -96, y = est(m_twfe), hjust = 0, vjust = -0.9, size = 3.3,
+           fontface = "bold", colour = pal$accent,
+           label = sprintf("the whole treatment effect: %+.3f pp", est(m_twfe))) +
+  scale_y_continuous(labels = label_number(accuracy = 0.5, suffix = " pp")) +
+  labs(title = "The calendar moves far more than the treatment does",
+       subtitle = paste0("Estimated month effects span ", n0(diff(range(g$gamma)), 2),
+                         " pp. The effect we are measuring is ", n1(est(m_twfe)), " pp."),
+       x = "Calendar month (counted back from the application)",
+       y = "Month effect, relative to the final month",
+       caption = "The red band is the treatment effect drawn on the same scale.")
+```
+
+The red band is the entire thing we are trying to measure. The blue line is what the calendar
+does on its own, and it is
+`r n0(diff(range(g$gamma)) / est(m_twfe), 0)` times larger. Leave it in the residual and it
+does not average away — it lands wherever the treated accounts happen to sit in time.
+
+## The second fixed effect
+
+```{r}
+#| echo: true
+m_twfe <- feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE,
+                data = d, cluster = ~SK_ID_PREV)
+```
+
+```{r}
+#| label: tbl-twfe
+#| tbl-cap: "One fixed effect and two"
+data.table(
+  Model = c("Account fixed effect", "Account + month fixed effects"),
+  `Estimate (pp)` = c(n1(est(m_fe)), n1(est(m_twfe))),
+  `SE (pp)` = c(n0(sef(m_fe)), n0(sef(m_twfe))),
+  `t` = c(n0(tst(m_fe), 1), n0(tst(m_twfe), 1)))
+```
+
+The estimate moves from `r n1(est(m_fe))` pp to `r n1(est(m_twfe))` pp, and `t` goes from
+`r n0(tst(m_fe), 1)` to `r n0(tst(m_twfe), 1)`. Taking the calendar out is what makes the
+result stand up.
+
+Adding it is not as simple as subtracting twice. [Why not](08-convergence.qmd).
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("07-month-effects.qmd")
+```

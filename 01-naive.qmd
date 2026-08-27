@@ -1,0 +1,48 @@
+---
+title: "The naive regression"
+subtitle: "One line of code, and an answer with the wrong sign"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+```
+
+```{r}
+#| echo: true
+m_ols <- feols(dpd30 ~ raised, data = d, cluster = ~SK_ID_PREV)
+```
+
+```{r}
+#| label: tbl-ols
+#| tbl-cap: "Pooled OLS"
+data.table(Term = "raised",
+           `Estimate (pp)` = n1(est(m_ols)),
+           `SE (pp)` = n0(sef(m_ols)),
+           `t` = n0(tst(m_ols), 1),
+           `Observations` = nk(nobs(m_ols)))
+```
+
+Read literally: running on a raised credit limit **lowers** the chance of being 30+ days past
+due by `r n0(abs(est(m_ols)), 3)` percentage points, at `t = `r n0(tst(m_ols), 0)``.
+
+That is a t-statistic nobody argues with. It is also an answer that cannot be right. If
+handing customers more credit made them repay better, a lender could lend its way out of
+losses.
+
+::: {.callout-important}
+## The estimate is precise and wrong
+Precision and correctness are different properties. `t = `r n0(tst(m_ols), 0)`` says the
+`r n0(abs(est(m_ols)), 3)` pp gap between the two groups is measured tightly. It is. The gap
+is real. It just is not an effect of anything we did.
+:::
+
+Where that number comes from is [the next chapter](02-not-comparable.qmd).
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("01-naive.qmd")
+```

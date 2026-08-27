@@ -1,0 +1,150 @@
+---
+title: "Comparing an account with itself"
+subtitle: "What a fixed effect is underneath"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+m_ctrl <- feols(dpd30 ~ raised + utilization, data = d, cluster = ~SK_ID_PREV)
+```
+
+[Chapter 4](04-trying-harder.qmd) failed because the thing separating the two groups was never
+measured. So stop comparing groups.
+
+Every treated account appears in the data both before and after its own increase. Compare
+those two stretches and whatever is constant about that customer — their discipline, their job
+stability, the assessment the lender made — is identical on both sides. It cancels. We never
+have to know what it was.
+
+## The estimate
+
+```{r}
+#| echo: true
+m_fe <- feols(dpd30 ~ raised | SK_ID_PREV, data = d, cluster = ~SK_ID_PREV)
+```
+
+```{r}
+#| label: tbl-fe
+#| tbl-cap: "Adding an account fixed effect"
+data.table(
+  Model = c("Pooled OLS + utilization", "Account fixed effect"),
+  `Estimate (pp)` = c(n1(est(m_ctrl)), n1(est(m_fe))),
+  `SE (pp)` = c(n0(sef(m_ctrl)), n0(sef(m_fe))),
+  `t` = c(n0(tst(m_ctrl), 1), n0(tst(m_fe), 1)))
+```
+
+The sign flips. Not because the data changed — because the comparison did.
+
+## Why subtracting a mean removes the customer
+
+Write down what we think is happening. For account $i$ in month $t$:
+
+$$
+y_{it} \;=\; \beta\, x_{it} \;+\; \alpha_i \;+\; \varepsilon_{it}
+$$
+
+$y$ is delinquency, $x$ is whether the limit has been raised, and $\beta$ is what we want.
+$\alpha_i$ is everything about that customer that does not change: their discipline, their job
+stability, the assessment the lender made when it decided to trust them. We cannot measure it.
+It is one number per account, the same in every month.
+
+Now average that whole equation over the months of account $i$:
+
+$$
+\bar{y}_i \;=\; \beta\, \bar{x}_i \;+\; \alpha_i \;+\; \bar{\varepsilon}_i
+$$
+
+$\alpha_i$ comes through untouched. Averaging a number that never changes gives back the same
+number — that is the only property of $\alpha_i$ we use, and it is why "time-invariant" is the
+whole requirement.
+
+Subtract the second line from the first:
+
+$$
+y_{it} - \bar{y}_i \;=\; \beta\,(x_{it} - \bar{x}_i) \;+\; \underbrace{(\alpha_i - \alpha_i)}_{=\,0} \;+\; (\varepsilon_{it} - \bar{\varepsilon}_i)
+$$
+
+The unmeasured customer is gone, and $\beta$ is untouched. That is the entire trick.
+
+::: {.callout-tip}
+## The subtraction applies to every variable, not just the treatment
+This is the part that trips people up. We are not doing something special to `raised`. We
+subtracted the same quantity — account $i$'s own average — from **both sides of one equation**,
+so every variable in it gets the same treatment: the outcome, the regressor, and any controls
+you had added.
+
+In the code below that is two lines because this regression has two variables. Add a control
+and it would be three. What makes $\alpha_i$ disappear is not which variable you demean, it is
+that you demeaned the whole equation.
+:::
+
+In plain words, the regression now asks each account a question about itself: *in your months
+on a raised limit, were you more often in arrears than in your own typical month?* It never
+asks how you compare with anybody else.
+
+## It is a subtraction, not a black box
+
+`| SK_ID_PREV` looks like an instruction to a solver. It is arithmetic. Subtract each
+account's own average from every variable, then run ordinary least squares on the remainder:
+
+```{r}
+#| echo: true
+d[, y_dm := dpd30  - mean(dpd30),  by = SK_ID_PREV]
+d[, x_dm := raised - mean(raised), by = SK_ID_PREV]
+by_hand <- lm(y_dm ~ x_dm - 1, data = d)
+```
+
+```{r}
+#| label: tbl-byhand
+#| tbl-cap: "The same number, two ways"
+data.table(
+  Method = c("demeaned by hand, then lm()", "feols(dpd30 ~ raised | SK_ID_PREV)"),
+  `Estimate (pp)` = c(n0(100 * coef(by_hand)[["x_dm"]], 6), n0(est(m_fe), 6)))
+```
+
+They agree to
+`r format(abs(100 * coef(by_hand)[["x_dm"]] - est(m_fe)), digits = 2, scientific = TRUE)` pp,
+which is floating-point noise.
+
+The account effect is constant over time, so it equals its own average, so it disappears when
+you subtract that average. That is the entire trick — and it is why the unmeasured judgement
+from chapter 2 stops mattering. You do not need to observe something in order to subtract it, as
+long as it does not move.
+
+```{r}
+#| label: fig-demean
+#| fig-cap: "Six accounts, before and after removing each one's own average."
+#| fig-height: 4.2
+set.seed(11)
+ex <- sample(unique(d[treated == 1L]$SK_ID_PREV), 6)
+s <- d[SK_ID_PREV %in% ex & !is.na(k), .(SK_ID_PREV, k, utilization)]
+s[, dm := utilization - mean(utilization), by = SK_ID_PREV]
+long <- rbind(
+  s[, .(SK_ID_PREV, k, value = utilization, panel = "raw: utilisation")],
+  s[, .(SK_ID_PREV, k, value = dm, panel = "after subtracting each account's own mean")])
+long[, panel := factor(panel, levels = c("raw: utilisation",
+                                         "after subtracting each account's own mean"))]
+
+ggplot(long, aes(k, value, group = SK_ID_PREV, colour = factor(SK_ID_PREV))) +
+  geom_hline(yintercept = 0, colour = "grey45", linewidth = 0.5) +
+  geom_vline(xintercept = 0.5, colour = pal$accent, linewidth = 0.5, linetype = "22") +
+  geom_line(linewidth = 0.75) +
+  facet_wrap(~panel) +
+  scale_colour_manual(values = colorRampPalette(c(pal$main, pal$mid, pal$accent))(6),
+                      guide = "none") +
+  labs(title = "A fixed effect is a subtraction",
+       subtitle = "The level differences between accounts disappear. The movement does not.",
+       x = "Months from that account's limit increase", y = "Limit utilisation",
+       caption = "Dashed line: the month of the increase.")
+```
+
+But not every account can answer that question. [Which ones do?](06-which-accounts.qmd)
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("05-subtracting.qmd")
+```

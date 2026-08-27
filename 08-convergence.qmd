@@ -1,0 +1,146 @@
+---
+title: "Why one subtraction is not enough"
+subtitle: "An unbalanced panel, and the loop that fixes it"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+m_fe   <- feols(dpd30 ~ raised | SK_ID_PREV, data = d, cluster = ~SK_ID_PREV)
+m_twfe <- feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE, data = d, cluster = ~SK_ID_PREV)
+```
+
+## Why you cannot just subtract twice
+
+Chapter 3 subtracted one mean and got the right answer. The obvious extension is to subtract the
+month mean as well. It does not work:
+
+```{r}
+#| echo: true
+one_pass <- lm(
+  I(dpd30  - ave(dpd30,  SK_ID_PREV) - ave(dpd30,  MONTHS_BALANCE) + mean(dpd30)) ~
+  I(raised - ave(raised, SK_ID_PREV) - ave(raised, MONTHS_BALANCE) + mean(raised)) - 1,
+  data = d)
+```
+
+```{r}
+#| label: tbl-onepass
+#| tbl-cap: "One pass of double demeaning against the real thing"
+data.table(
+  Method = c("subtract account means, then month means, once",
+             "feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE)"),
+  `Estimate (pp)` = c(n1(100 * coef(one_pass)[[1]]), n1(est(m_twfe))))
+```
+
+One pass gives `r n1(100 * coef(one_pass)[[1]])` pp — the wrong sign again, on the very last
+step.
+
+The reason is that the panel is unbalanced: accounts appear for different numbers of months
+and in different ones. Subtracting the month means puts some of the account means back,
+because the months an account appears in are not a random sample of all months. Subtract the
+account means again and you disturb the month means. `fixest` alternates the two projections
+until neither moves — the same idea, run to convergence instead of once.
+
+::: {.callout-note}
+## The general point
+Two-way demeaning is only exact on a balanced panel. On anything real it is an iteration, and
+software that does it properly is doing more than the formula in the textbook suggests. Worth
+knowing before you hand-roll it.
+:::
+
+## The panel is lopsided, and that is the whole reason
+
+"Unbalanced" is a dry word for something quite dramatic here. Accounts enter and leave the
+sample at different times, so the number of them observed in a given calendar month, and the
+share of those that have had an increase, both move a great deal.
+
+```{r}
+#| label: fig-balance
+#| fig-cap: "Each bubble is one calendar month. Size is how many accounts were observed in it."
+#| fig-height: 4.2
+bal <- d[, .(accounts = uniqueN(SK_ID_PREV),
+             treated_share = 100 * uniqueN(SK_ID_PREV[raised == 1L]) / uniqueN(SK_ID_PREV)),
+         by = MONTHS_BALANCE]
+
+ggplot(bal, aes(MONTHS_BALANCE, treated_share, size = accounts)) +
+  geom_point(colour = pal$main, alpha = 0.55) +
+  scale_size_continuous(range = c(1, 11), name = "accounts observed",
+                        labels = label_number(big.mark = " ")) +
+  scale_y_continuous(labels = label_number(accuracy = 1, suffix = "%")) +
+  labs(title = "No two months hold the same set of accounts",
+       subtitle = paste0("Between ", nk(min(bal$accounts)), " and ", nk(max(bal$accounts)),
+                         " accounts per month, and the treated share climbs throughout"),
+       x = "Calendar month (counted back from the application)",
+       y = "Share of accounts already on a raised limit",
+       caption = "On a balanced panel every bubble would be the same size.")
+```
+
+On a balanced panel — every account present in every month — subtracting account means would
+leave the month means alone, and one pass would be exact. Here the months an account appears
+in are not a random sample of all months, so the two subtractions keep undoing each other.
+
+## Watching it converge
+
+The fix is to alternate: take out account means, take out month means, take out account means
+again, and keep going until neither move. It takes fewer rounds than you might expect.
+
+```{r}
+#| echo: true
+demean <- function(v, g) v - ave(v, g)
+
+y <- d$dpd30; x <- d$raised
+path <- rbindlist(lapply(1:8, function(pass) {
+  y <<- demean(y, d$SK_ID_PREV); x <<- demean(x, d$SK_ID_PREV)   # accounts
+  y <<- demean(y, d$MONTHS_BALANCE); x <<- demean(x, d$MONTHS_BALANCE)   # months
+  data.table(pass = pass, est = 100 * sum(x * y) / sum(x * x))
+}))
+```
+
+```{r}
+#| label: fig-converge
+#| fig-cap: "The estimate after each round of alternating subtraction."
+#| fig-height: 4.0
+final <- est(m_twfe)
+
+ggplot(path, aes(pass, est)) +
+  geom_ribbon(aes(ymin = pmin(est, final), ymax = pmax(est, final)),
+              fill = pal$accent, alpha = 0.18) +
+  geom_hline(yintercept = final, colour = pal$main, linewidth = 0.7, linetype = "22") +
+  geom_line(colour = pal$accent, linewidth = 0.9) +
+  geom_point(size = 3, colour = pal$accent) +
+  geom_text(data = path[pass <= 4], aes(label = sprintf("%+.3f", est)),
+            vjust = -1.4, size = 3.2, fontface = "bold", colour = pal$ink) +
+  annotate("text", x = 8, y = final, hjust = 1, vjust = -1.1, size = 3.3,
+           fontface = "bold", colour = pal$main,
+           label = sprintf("what feols returns: %+.5f pp", final)) +
+  scale_x_continuous(breaks = 1:8) +
+  scale_y_continuous(labels = label_number(accuracy = 0.01, suffix = " pp"),
+                     expand = expansion(mult = c(0.06, 0.14))) +
+  labs(title = "Alternating the two subtractions converges in about five rounds",
+       subtitle = "The shaded band is how far the running estimate still is from the answer",
+       x = "Round of alternating subtraction", y = "Estimate",
+       caption = "Round 1 is one pass of the sequential version. The simultaneous shortcut above does worse still.")
+```
+
+One round leaves you at `r n1(path[1]$est)` pp — already the right sign, but
+`r n0(100 * (path[1]$est - final) / final, 0)`% too big. By round
+`r path[abs(est - final) < 0.0001][1]$pass` it agrees with `fixest` to four decimal places.
+
+Note that this is a *sequential* round: accounts first, then months. The
+`r n1(100 * coef(one_pass)[[1]])` pp above came from the simultaneous shortcut — subtract both
+means and add the grand mean back — which on an unbalanced panel is worse still. Neither is the
+estimator. The estimator is the loop.
+
+That is the whole difference between the formula and the estimator. The textbook writes the
+within-transformation as one subtraction because on a balanced panel it is one. Software that
+handles real data runs it as a loop, and this is the loop.
+
+That is the estimate. [Now, why believe it?](09-why-believe.qmd)
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("08-convergence.qmd")
+```

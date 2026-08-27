@@ -1,0 +1,117 @@
+---
+title: "Why the groups were never comparable"
+subtitle: "What the regression is actually holding up against what"
+---
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+m_ols  <- feols(dpd30 ~ raised, data = d, cluster = ~SK_ID_PREV)
+```
+
+`raised` is 1 for account-months running on an increased limit and 0 for everything else.
+"Everything else" is mostly other accounts — ones that never had an increase at all. So the
+comparison is **between accounts**, and it carries every difference between them.
+
+```{r}
+#| echo: true
+before <- d[post == 0L, .(accounts = uniqueN(SK_ID_PREV),
+                          dpd30_pct = 100 * mean(dpd30)), by = treated]
+```
+
+```{r}
+#| label: tbl-before
+#| tbl-cap: "30+ day delinquency in the months BEFORE any increase happened"
+before[order(treated), .(Group = fifelse(treated == 1L, "limit was later raised",
+                                         "limit never raised"),
+                         Accounts = nk(accounts),
+                         `30+ dpd` = paste0(n0(dpd30_pct, 3), "%"))]
+```
+
+```{r}
+#| label: fig-gap
+#| fig-cap: "The two groups, before anything happened to either of them."
+#| fig-height: 4.2
+g <- d[post == 0L, .(dpd = 100 * mean(dpd30), n = .N), by = .(treated, MONTHS_BALANCE)]
+g <- g[n >= 200][, grp := fifelse(treated == 1L, "limit was later raised",
+                                  "limit never raised")]
+ggplot(g, aes(MONTHS_BALANCE, dpd, colour = grp)) +
+  geom_line(linewidth = 0.9) +
+  scale_colour_manual(values = c("limit never raised" = pal$accent,
+                                 "limit was later raised" = pal$main), name = NULL) +
+  scale_y_continuous(labels = label_number(accuracy = 0.1, suffix = "%")) +
+  labs(title = "The comparison was never like for like",
+       subtitle = paste0("A ", n0(before[treated == 0]$dpd30_pct /
+                                  before[treated == 1]$dpd30_pct, 0),
+                         "-fold difference, and it predates every limit increase in the data"),
+       x = "Calendar month (counted back from the application)",
+       y = "30+ day delinquency",
+       caption = "Months with fewer than 200 observations are dropped.")
+```
+
+## The same gap, seen a different way
+
+The chart above splits by calendar month. Split instead by the one behavioural variable the
+panel carries — how much of the limit an account was actually using — and the picture is the
+same.
+
+```{r}
+#| echo: true
+acc <- d[post == 0L, .(util = mean(utilization, na.rm = TRUE),
+                       dpd  = mean(dpd30),
+                       months = .N,
+                       treated = treated[1]), by = SK_ID_PREV][months >= 3]
+
+breaks_ <- c(-0.001, 0.001, seq(0.1, 1.0, 0.1), 2)
+acc[, bin := cut(util, breaks_)]
+binned <- acc[, .(x = mean(util), y = 100 * mean(dpd), n = .N), by = .(treated, bin)]
+binned <- binned[n >= 50]
+```
+
+```{r}
+#| label: fig-binscatter
+#| fig-cap: "One point per bin of accounts. Point size is the number of accounts behind it."
+#| fig-height: 4.4
+binned[, grp := fifelse(treated == 1L, "limit was later raised", "limit never raised")]
+
+ggplot(binned, aes(x, y, colour = grp, size = n)) +
+  geom_line(linewidth = 0.7, show.legend = FALSE) +
+  geom_point(alpha = 0.85) +
+  scale_colour_manual(values = c("limit never raised" = pal$accent,
+                                 "limit was later raised" = pal$main), name = NULL) +
+  scale_size_continuous(range = c(1.5, 7), guide = "none") +
+  scale_x_continuous(labels = percent_format(accuracy = 1)) +
+  scale_y_continuous(labels = label_number(accuracy = 0.5, suffix = "%")) +
+  labs(title = "The gap is there at every level of the thing we can measure",
+       subtitle = paste("Account-level delinquency before any increase,",
+                        "against how much of the limit the account was using"),
+       x = "Limit utilisation before any increase", y = "30+ day delinquency",
+       caption = "Accounts with at least three pre-period months. Bins with fewer than 50 accounts are dropped.")
+```
+
+Take any vertical slice. At `r percent(binned[treated == 0 & x > 0.2 & x < 0.35][1]$x, accuracy = 1)`
+utilisation the never-raised accounts sit at
+`r n0(binned[treated == 0 & x > 0.2 & x < 0.35][1]$y, 2)`% and the later-raised ones at
+`r n0(binned[treated == 1 & x > 0.2 & x < 0.35][1]$y, 2)`%. The same holds all the way across.
+
+The blue series is flat against the floor. Accounts the lender chose to reward were barely
+ever in arrears, no matter how heavily they were borrowing — which is presumably why it chose
+them.
+
+The accounts that later got an increase were already
+`r n0(before[treated == 0]$dpd30_pct / before[treated == 1]$dpd30_pct, 0)` times less likely
+to be in arrears — before anyone raised anything.
+
+That is not a coincidence and it is not a data problem. It is the lender's policy: limits go
+up for customers it already trusts. The regression sees healthy accounts on raised limits,
+troubled accounts on flat ones, and reports the difference as if the limit caused it.
+
+The standard response is to control for the difference. [Next](03-what-a-control-does.qmd).
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("02-not-comparable.qmd")
+```

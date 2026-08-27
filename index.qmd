@@ -1,0 +1,76 @@
+# Overview {.unnumbered}
+
+```{r}
+#| label: setup
+#| include: false
+source("R/_common.R")
+d <- panel()
+m_ols  <- feols(dpd30 ~ raised,                               data = d, cluster = ~SK_ID_PREV)
+m_ctrl <- feols(dpd30 ~ raised + utilization,                 data = d, cluster = ~SK_ID_PREV)
+m_fe   <- feols(dpd30 ~ raised | SK_ID_PREV,                  data = d, cluster = ~SK_ID_PREV)
+m_twfe <- feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE, data = d, cluster = ~SK_ID_PREV)
+```
+
+A lender raises a customer's credit limit. Does that change the chance they fall behind on
+payments?
+
+The data is `r nk(nrow(d))` account-months of revolving credit card accounts, from the
+[Home Credit Default Risk](https://www.kaggle.com/competitions/home-credit-default-risk)
+competition on Kaggle. The outcome is `SK_DPD > 30` — more than thirty days past due in a given
+month. The treatment is running on a limit that has already been raised.
+
+The question sounds like it needs one regression. It needs four, because the first three answer
+a different question than the one asked — and the first two answer it with the wrong sign.
+
+```{r}
+#| label: fig-summary
+#| fig-cap: "The same data and the same question, run four ways."
+#| fig-height: 4.4
+r <- rbindlist(list(
+  data.table(label = "1. Pooled OLS",                    est = est(m_ols),  se = sef(m_ols)),
+  data.table(label = "2. + observable controls",         est = est(m_ctrl), se = sef(m_ctrl)),
+  data.table(label = "3. Account fixed effect",          est = est(m_fe),   se = sef(m_fe)),
+  data.table(label = "4. Account + month fixed effects", est = est(m_twfe), se = sef(m_twfe))))
+r[, label := factor(label, levels = rev(label))]
+r[, side := fifelse(est < 0, "between accounts", "within account")]
+
+ggplot(r, aes(est, label, colour = side)) +
+  geom_vline(xintercept = 0, colour = "grey45", linewidth = 0.5) +
+  geom_errorbar(aes(xmin = est - 1.96 * se, xmax = est + 1.96 * se),
+                width = 0.16, linewidth = 0.7, orientation = "y") +
+  geom_point(size = 3.4) +
+  geom_text(aes(label = sprintf("%+.3f pp", est)), vjust = -1.4, size = 3.4,
+            fontface = "bold", show.legend = FALSE) +
+  scale_colour_manual(values = c("between accounts" = pal$accent,
+                                 "within account" = pal$main), name = NULL) +
+  labs(title = "Two of these are on the wrong side of zero",
+       subtitle = "Effect of running on a raised credit limit on 30+ day delinquency",
+       x = "Change in 30+ day delinquency (percentage points)", y = NULL,
+       caption = "Whiskers: 95% interval, standard errors clustered on the account.")
+```
+
+| | Estimate | t | Chapter |
+|---|---:|---:|---|
+| Pooled OLS | **`r n1(est(m_ols))` pp** | `r n0(tst(m_ols), 1)` | [The naive regression](01-naive.qmd) |
+| + observable controls | **`r n1(est(m_ctrl))` pp** | `r n0(tst(m_ctrl), 1)` | [Trying harder](04-trying-harder.qmd) |
+| Account fixed effect | `r n1(est(m_fe))` pp | `r n0(tst(m_fe), 1)` | [Comparing an account with itself](05-subtracting.qmd) |
+| Account + month fixed effects | **`r n1(est(m_twfe))` pp** | `r n0(tst(m_twfe), 1)` | [What a month effect is](07-month-effects.qmd) |
+
+Read the chapters in order. Each one fixes what the previous got wrong, and the last one is the
+answer. They are short — ten of them, a few minutes each.
+
+The data is not redistributable, so it is not in the repository. `R/00-download.R` and
+`R/01-build.R` rebuild the exact panel from the competition files; everything here is
+reproducible from those two scripts.
+
+## The one sentence worth taking away
+
+Model 1 is wrong by `r n0(abs(est(m_ols) - est(m_twfe)), 2)` pp and reports `t = `r n0(tst(m_ols), 0)``
+while being wrong. Statistical significance measures how precisely you have estimated
+something. It says nothing about whether that something is what you wanted.
+
+```{r}
+#| output: asis
+#| echo: false
+source_note("index.qmd")
+```

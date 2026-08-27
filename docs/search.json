@@ -1,0 +1,242 @@
+[
+  {
+    "objectID": "index.html",
+    "href": "index.html",
+    "title": "Does raising a credit limit cause delinquency?",
+    "section": "",
+    "text": "Overview\nA lender raises a customer’s credit limit. Does that change the chance they fall behind on payments?\nThe data is 3,423,521 account-months of revolving credit card accounts, from the Home Credit Default Risk competition on Kaggle. The outcome is SK_DPD &gt; 30 — more than thirty days past due in a given month. The treatment is running on a limit that has already been raised.\nThe question sounds like it needs one regression. It needs four, because the first three answer a different question than the one asked — and the first two answer it with the wrong sign.\nFigure 1: The same data and the same question, run four ways.\nRead the chapters in order. Each one fixes what the previous got wrong, and the last one is the answer. They are short — ten of them, a few minutes each.\nThe data is not redistributable, so it is not in the repository. R/00-download.R and R/01-build.R rebuild the exact panel from the competition files; everything here is reproducible from those two scripts.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "index.html#the-one-sentence-worth-taking-away",
+    "href": "index.html#the-one-sentence-worth-taking-away",
+    "title": "Does raising a credit limit cause delinquency?",
+    "section": "The one sentence worth taking away",
+    "text": "The one sentence worth taking away\nModel 1 is wrong by 1.67 pp and reports t = -34 while being wrong. Statistical significance measures how precisely you have estimated something. It says nothing about whether that something is what you wanted.\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from index.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "Overview"
+    ]
+  },
+  {
+    "objectID": "01-naive.html",
+    "href": "01-naive.html",
+    "title": "1  The naive regression",
+    "section": "",
+    "text": "m_ols &lt;- feols(dpd30 ~ raised, data = d, cluster = ~SK_ID_PREV)\n\n\n\n\nTable 1.1: Pooled OLS\n\n\n\n     Term Estimate (pp) SE (pp)      t Observations\n   &lt;char&gt;        &lt;char&gt;  &lt;char&gt; &lt;char&gt;       &lt;char&gt;\n1: raised        -1.585   0.047  -34.0    3,423,521\n\n\n\n\nRead literally: running on a raised credit limit lowers the chance of being 30+ days past due by 1.585 percentage points, at t = -34.\nThat is a t-statistic nobody argues with. It is also an answer that cannot be right. If handing customers more credit made them repay better, a lender could lend its way out of losses.\n\n\n\n\n\n\nThe estimate is precise and wrong\n\n\n\nPrecision and correctness are different properties. t = -34 says the 1.585 pp gap between the two groups is measured tightly. It is. The gap is real. It just is not an effect of anything we did.\n\n\nWhere that number comes from is the next chapter.\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from 01-naive.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>1</span>  <span class='chapter-title'>The naive regression</span>"
+    ]
+  },
+  {
+    "objectID": "02-not-comparable.html",
+    "href": "02-not-comparable.html",
+    "title": "2  Why the groups were never comparable",
+    "section": "",
+    "text": "2.1 The same gap, seen a different way\nraised is 1 for account-months running on an increased limit and 0 for everything else. “Everything else” is mostly other accounts — ones that never had an increase at all. So the comparison is between accounts, and it carries every difference between them.\nThe chart above splits by calendar month. Split instead by the one behavioural variable the panel carries — how much of the limit an account was actually using — and the picture is the same.\nacc &lt;- d[post == 0L, .(util = mean(utilization, na.rm = TRUE),\n                       dpd  = mean(dpd30),\n                       months = .N,\n                       treated = treated[1]), by = SK_ID_PREV][months &gt;= 3]\n\nbreaks_ &lt;- c(-0.001, 0.001, seq(0.1, 1.0, 0.1), 2)\nacc[, bin := cut(util, breaks_)]\nbinned &lt;- acc[, .(x = mean(util), y = 100 * mean(dpd), n = .N), by = .(treated, bin)]\nbinned &lt;- binned[n &gt;= 50]\nFigure 2.2: One point per bin of accounts. Point size is the number of accounts behind it.\nTake any vertical slice. At 25% utilisation the never-raised accounts sit at 2.55% and the later-raised ones at 0.00%. The same holds all the way across.\nThe blue series is flat against the floor. Accounts the lender chose to reward were barely ever in arrears, no matter how heavily they were borrowing — which is presumably why it chose them.\nThe accounts that later got an increase were already 75 times less likely to be in arrears — before anyone raised anything.\nThat is not a coincidence and it is not a data problem. It is the lender’s policy: limits go up for customers it already trusts. The regression sees healthy accounts on raised limits, troubled accounts on flat ones, and reports the difference as if the limit caused it.\nThe standard response is to control for the difference. Next.",
+    "crumbs": [
+      "<span class='chapter-number'>2</span>  <span class='chapter-title'>Why the groups were never comparable</span>"
+    ]
+  },
+  {
+    "objectID": "02-not-comparable.html#the-same-gap-seen-a-different-way",
+    "href": "02-not-comparable.html#the-same-gap-seen-a-different-way",
+    "title": "2  Why the groups were never comparable",
+    "section": "",
+    "text": "Where this chapter’s code lives\n\n\n\n\n\nEverything above runs from 02-not-comparable.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>2</span>  <span class='chapter-title'>Why the groups were never comparable</span>"
+    ]
+  },
+  {
+    "objectID": "03-what-a-control-does.html",
+    "href": "03-what-a-control-does.html",
+    "title": "3  What a control actually does",
+    "section": "",
+    "text": "3.1 Is the control even relevant?\nA control can only do work if the groups actually differ on it. Utilisation — the share of the granted limit an account is using — is the one behavioural variable measured every month.\nIt has an awkward shape: 58.6% of account-months sit at exactly zero, a customer holding a card and not using it. A density curve would hide that under a spike, so this is a plain count.\nFigure 3.1: Where each group sits on the control variable.\nSo this is not a hopeless control. Both groups appear across the whole range, which means the comparison rests on data rather than extrapolation, and they differ enough for an adjustment to move something.",
+    "crumbs": [
+      "<span class='chapter-number'>3</span>  <span class='chapter-title'>What a control actually does</span>"
+    ]
+  },
+  {
+    "objectID": "03-what-a-control-does.html#what-controlling-actually-does",
+    "href": "03-what-a-control-does.html#what-controlling-actually-does",
+    "title": "3  What a control actually does",
+    "section": "3.2 What controlling actually does",
+    "text": "3.2 What controlling actually does\nAdding + utilization to a regression means: compare treated and untreated accounts that sit at the same utilisation, then average those comparisons. So look at them.\n\nacc &lt;- d[post == 0L, .(util = mean(utilization, na.rm = TRUE), dpd = mean(dpd30),\n                       months = .N, treated = treated[1]), by = SK_ID_PREV][months &gt;= 3]\nacc[, bin := cut(util, c(-0.001, 0.001, seq(0.1, 1.0, 0.1), 2))]\n\ngaps &lt;- dcast(acc[, .(dpd = 100 * mean(dpd), x = mean(util), n = .N), by = .(treated, bin)],\n              bin ~ treated, value.var = c(\"dpd\", \"x\", \"n\"))\nsetnames(gaps, c(\"bin\", \"dpd_ctrl\", \"dpd_trt\", \"x_ctrl\", \"x_trt\", \"n_ctrl\", \"n_trt\"))\ngaps &lt;- gaps[n_trt &gt;= 50 & n_ctrl &gt;= 50]\n# Position each bubble at the utilisation actually observed in its bin, not at\n# the bin's lower edge — two bins would otherwise collide near zero.\ngaps[, `:=`(gap = dpd_trt - dpd_ctrl,\n            x   = (x_ctrl * n_ctrl + x_trt * n_trt) / (n_ctrl + n_trt))]\n\n\n\n\n\n\n\n\n\nFigure 3.2: Every within-bin comparison, sized by how many accounts stand behind it.\n\n\n\n\n\nEvery point is below zero. The adjustment reweights these comparisons; it cannot change the fact that each one already carries the gap.\nSo far, one control. What if we try harder?\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from 03-what-a-control-does.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>3</span>  <span class='chapter-title'>What a control actually does</span>"
+    ]
+  },
+  {
+    "objectID": "04-trying-harder.html",
+    "href": "04-trying-harder.html",
+    "title": "4  Trying harder does not rescue it",
+    "section": "",
+    "text": "4.1 Why it stops\nOne control is a weak test. Give the control a flexible shape — twelve bands rather than a straight line — then add the account’s average utilisation, then a dummy for every calendar month, and watch what the estimate does.\nWatch what the estimate does rather than where it ends up. The single linear control pulls it to -1.272 pp — closer to the truth. Letting that same control bend into twelve bands pushes it back out to -1.891 pp, further from the answer than having no control at all. The last two rows land at -1.719 and -1.754 pp.\nThe estimate moves every time. It does not move in a direction. And every row reports a t-statistic past 28.\nA control removes the part of the difference that runs through the variable you measured. It cannot touch the part that runs through anything else.\nThe lender did not decide who gets an increase by looking at utilisation. It used an internal assessment — repayment history, an application score, whatever else sits in its systems. None of that is in this dataset. There is no column for it, so no + variable can subtract it.\nThe way out is not a better control. It is a comparison that does not need one: compare an account with itself.\nThe way out is not a better control. It is a different comparison.",
+    "crumbs": [
+      "<span class='chapter-number'>4</span>  <span class='chapter-title'>Trying harder does not rescue it</span>"
+    ]
+  },
+  {
+    "objectID": "04-trying-harder.html#why-it-stops",
+    "href": "04-trying-harder.html#why-it-stops",
+    "title": "4  Trying harder does not rescue it",
+    "section": "",
+    "text": "The confounder here is not a missing column, it is an unmeasured judgement\n\n\n\nControlling for observables answers: among accounts that look alike on the things I wrote down, what is the difference? If the lender’s decision rested on something you never wrote down, accounts that look alike to you were still sorted by the lender on something else.\nNotice what the chart above does not give you: any signal about which row to believe. Each one moves the number, none announces itself as the right one, and the sequence does not converge on anything. Adding a control to a model with an unobserved confounder has no guaranteed direction — it can close part of the bias or open more of it, and from inside the regression output the two look identical.\nThis is the part worth carrying away. The instinct that a model with more controls is a better model has nothing behind it here.\n\n\n\n\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from 04-trying-harder.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>4</span>  <span class='chapter-title'>Trying harder does not rescue it</span>"
+    ]
+  },
+  {
+    "objectID": "05-subtracting.html",
+    "href": "05-subtracting.html",
+    "title": "5  Comparing an account with itself",
+    "section": "",
+    "text": "5.1 The estimate\nChapter 4 failed because the thing separating the two groups was never measured. So stop comparing groups.\nEvery treated account appears in the data both before and after its own increase. Compare those two stretches and whatever is constant about that customer — their discipline, their job stability, the assessment the lender made — is identical on both sides. It cancels. We never have to know what it was.\nm_fe &lt;- feols(dpd30 ~ raised | SK_ID_PREV, data = d, cluster = ~SK_ID_PREV)\nTable 5.1: Adding an account fixed effect\n\n\n\n                      Model Estimate (pp) SE (pp)      t\n                     &lt;char&gt;        &lt;char&gt;  &lt;char&gt; &lt;char&gt;\n1: Pooled OLS + utilization        -1.272   0.045  -28.3\n2:     Account fixed effect        +0.019   0.015    1.3\nThe sign flips. Not because the data changed — because the comparison did.",
+    "crumbs": [
+      "<span class='chapter-number'>5</span>  <span class='chapter-title'>Comparing an account with itself</span>"
+    ]
+  },
+  {
+    "objectID": "05-subtracting.html#why-subtracting-a-mean-removes-the-customer",
+    "href": "05-subtracting.html#why-subtracting-a-mean-removes-the-customer",
+    "title": "5  Comparing an account with itself",
+    "section": "5.2 Why subtracting a mean removes the customer",
+    "text": "5.2 Why subtracting a mean removes the customer\nWrite down what we think is happening. For account \\(i\\) in month \\(t\\):\n\\[\ny_{it} \\;=\\; \\beta\\, x_{it} \\;+\\; \\alpha_i \\;+\\; \\varepsilon_{it}\n\\]\n\\(y\\) is delinquency, \\(x\\) is whether the limit has been raised, and \\(\\beta\\) is what we want. \\(\\alpha_i\\) is everything about that customer that does not change: their discipline, their job stability, the assessment the lender made when it decided to trust them. We cannot measure it. It is one number per account, the same in every month.\nNow average that whole equation over the months of account \\(i\\):\n\\[\n\\bar{y}_i \\;=\\; \\beta\\, \\bar{x}_i \\;+\\; \\alpha_i \\;+\\; \\bar{\\varepsilon}_i\n\\]\n\\(\\alpha_i\\) comes through untouched. Averaging a number that never changes gives back the same number — that is the only property of \\(\\alpha_i\\) we use, and it is why “time-invariant” is the whole requirement.\nSubtract the second line from the first:\n\\[\ny_{it} - \\bar{y}_i \\;=\\; \\beta\\,(x_{it} - \\bar{x}_i) \\;+\\; \\underbrace{(\\alpha_i - \\alpha_i)}_{=\\,0} \\;+\\; (\\varepsilon_{it} - \\bar{\\varepsilon}_i)\n\\]\nThe unmeasured customer is gone, and \\(\\beta\\) is untouched. That is the entire trick.\n\n\n\n\n\n\nThe subtraction applies to every variable, not just the treatment\n\n\n\nThis is the part that trips people up. We are not doing something special to raised. We subtracted the same quantity — account \\(i\\)’s own average — from both sides of one equation, so every variable in it gets the same treatment: the outcome, the regressor, and any controls you had added.\nIn the code below that is two lines because this regression has two variables. Add a control and it would be three. What makes \\(\\alpha_i\\) disappear is not which variable you demean, it is that you demeaned the whole equation.\n\n\nIn plain words, the regression now asks each account a question about itself: in your months on a raised limit, were you more often in arrears than in your own typical month? It never asks how you compare with anybody else.",
+    "crumbs": [
+      "<span class='chapter-number'>5</span>  <span class='chapter-title'>Comparing an account with itself</span>"
+    ]
+  },
+  {
+    "objectID": "05-subtracting.html#it-is-a-subtraction-not-a-black-box",
+    "href": "05-subtracting.html#it-is-a-subtraction-not-a-black-box",
+    "title": "5  Comparing an account with itself",
+    "section": "5.3 It is a subtraction, not a black box",
+    "text": "5.3 It is a subtraction, not a black box\n| SK_ID_PREV looks like an instruction to a solver. It is arithmetic. Subtract each account’s own average from every variable, then run ordinary least squares on the remainder:\n\nd[, y_dm := dpd30  - mean(dpd30),  by = SK_ID_PREV]\nd[, x_dm := raised - mean(raised), by = SK_ID_PREV]\nby_hand &lt;- lm(y_dm ~ x_dm - 1, data = d)\n\n\n\n\nTable 5.2: The same number, two ways\n\n\n\n                               Method Estimate (pp)\n                               &lt;char&gt;        &lt;char&gt;\n1:        demeaned by hand, then lm()      0.018556\n2: feols(dpd30 ~ raised | SK_ID_PREV)      0.018556\n\n\n\n\nThey agree to 4e-14 pp, which is floating-point noise.\nThe account effect is constant over time, so it equals its own average, so it disappears when you subtract that average. That is the entire trick — and it is why the unmeasured judgement from chapter 2 stops mattering. You do not need to observe something in order to subtract it, as long as it does not move.\n\n\n\n\n\n\n\n\nFigure 5.1: Six accounts, before and after removing each one’s own average.\n\n\n\n\n\nBut not every account can answer that question. Which ones do?\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from 05-subtracting.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>5</span>  <span class='chapter-title'>Comparing an account with itself</span>"
+    ]
+  },
+  {
+    "objectID": "06-which-accounts.html",
+    "href": "06-which-accounts.html",
+    "title": "6  Which accounts answer the question",
+    "section": "",
+    "text": "A slope answers one question: when the treatment moves, how much does the outcome move?\nSo an account whose treatment never moves has no answer to give. It sat at raised = 0 in every single month, and after subtracting its own average it sits at zero in every month still. Multiply that by anything and you get zero. It cannot push the slope up or down.\nThat is not a quirk of the software. It is what “compare an account with itself” means: an account that was never treated has no itself before and itself after to compare.\n\n\n\n\n\n\n\n\nFigure 6.1: Ten accounts. The demeaned treatment is what the regression actually multiplies against the outcome.\n\n\n\n\n\nThe left panel is five flat lines on zero. Those accounts are in the regression, they are counted in the sample size, and they move the estimate by exactly nothing.\n\n\n\nTable 6.1: How much of the data has anything to say about the slope\n\n\n\n                Group Share of all rows Rows where treatment moves\n               &lt;char&gt;            &lt;char&gt;                     &lt;char&gt;\n1: limit never raised             94.7%                       none\n2:   limit was raised              5.3%                    181,291\n\n\n\n\nSo 94.7% of the panel is along for the ride. The whole estimate rests on the other 5.3%.\nTwo things follow, and both matter later.\nThis is an effect on the treated. It describes what happened to accounts that actually got an increase. It is not a claim about what would happen if you raised limits at random across the book — those are different quantities, and only the first one is in this data.\nThe never-treated accounts are not a comparison group here. They are not what the treated accounts are being measured against; each treated account is measured against its own past. The never-treated earn their keep in the next chapter, for a different job entirely.\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from 06-which-accounts.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>6</span>  <span class='chapter-title'>Which accounts answer the question</span>"
+    ]
+  },
+  {
+    "objectID": "07-month-effects.html",
+    "href": "07-month-effects.html",
+    "title": "7  What a month effect is",
+    "section": "",
+    "text": "7.1 The second fixed effect\nChapter 5 removed everything constant about a customer. One thing it did not remove is everything happening outside the customer.\nAccounts are not observed over the same calendar months. If arrears drift over time — a seasonal pattern, a change in collections practice, the way this sample was assembled — then an account’s before and after sit in different conditions, and the difference between them picks that up.\nChapter 3 removed one thing per account. Now we add one thing per month:\n\\[\ny_{it} \\;=\\; \\beta\\, x_{it} \\;+\\; \\alpha_i \\;+\\; \\gamma_t \\;+\\; \\varepsilon_{it}\n\\]\nThe two terms do opposite jobs. \\(\\alpha_i\\) is one number per account, the same in every month — how risky this customer is in general. \\(\\gamma_t\\) is one number per month, the same for every account — how bad that month was for everybody.\nWhy the second one is not optional here: accounts are not all observed over the same calendar months. An account’s “before” and “after” sit in different stretches of time. If the general level of arrears drifts across those stretches, part of the before-and-after difference is just the calendar moving, and the estimate charges it to the limit increase.\nThe model can measure that drift, because most accounts never had a limit raised. Whatever moves in them is not treatment — it is the month. Those are the same accounts that chapter 6 showed contribute nothing to the slope. Here is the job they were being kept for.\nThe red band is the entire thing we are trying to measure. The blue line is what the calendar does on its own, and it is 39 times larger. Leave it in the residual and it does not average away — it lands wherever the treated accounts happen to sit in time.\nm_twfe &lt;- feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE,\n                data = d, cluster = ~SK_ID_PREV)\nTable 7.1: One fixed effect and two\n\n\n\n                           Model Estimate (pp) SE (pp)      t\n                          &lt;char&gt;        &lt;char&gt;  &lt;char&gt; &lt;char&gt;\n1:          Account fixed effect        +0.019   0.015    1.3\n2: Account + month fixed effects        +0.086   0.017    5.0\nThe estimate moves from +0.019 pp to +0.086 pp, and t goes from 1.3 to 5.0. Taking the calendar out is what makes the result stand up.\nAdding it is not as simple as subtracting twice. Why not.",
+    "crumbs": [
+      "<span class='chapter-number'>7</span>  <span class='chapter-title'>What a month effect is</span>"
+    ]
+  },
+  {
+    "objectID": "07-month-effects.html#the-second-fixed-effect",
+    "href": "07-month-effects.html#the-second-fixed-effect",
+    "title": "7  What a month effect is",
+    "section": "",
+    "text": "Where this chapter’s code lives\n\n\n\n\n\nEverything above runs from 07-month-effects.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>7</span>  <span class='chapter-title'>What a month effect is</span>"
+    ]
+  },
+  {
+    "objectID": "08-convergence.html",
+    "href": "08-convergence.html",
+    "title": "8  Why one subtraction is not enough",
+    "section": "",
+    "text": "8.1 Why you cannot just subtract twice\nChapter 3 subtracted one mean and got the right answer. The obvious extension is to subtract the month mean as well. It does not work:\none_pass &lt;- lm(\n  I(dpd30  - ave(dpd30,  SK_ID_PREV) - ave(dpd30,  MONTHS_BALANCE) + mean(dpd30)) ~\n  I(raised - ave(raised, SK_ID_PREV) - ave(raised, MONTHS_BALANCE) + mean(raised)) - 1,\n  data = d)\nTable 8.1: One pass of double demeaning against the real thing\n\n\n\n                                                Method Estimate (pp)\n                                                &lt;char&gt;        &lt;char&gt;\n1:      subtract account means, then month means, once        -0.676\n2: feols(dpd30 ~ raised | SK_ID_PREV + MONTHS_BALANCE)        +0.086\nOne pass gives -0.676 pp — the wrong sign again, on the very last step.\nThe reason is that the panel is unbalanced: accounts appear for different numbers of months and in different ones. Subtracting the month means puts some of the account means back, because the months an account appears in are not a random sample of all months. Subtract the account means again and you disturb the month means. fixest alternates the two projections until neither moves — the same idea, run to convergence instead of once.",
+    "crumbs": [
+      "<span class='chapter-number'>8</span>  <span class='chapter-title'>Why one subtraction is not enough</span>"
+    ]
+  },
+  {
+    "objectID": "08-convergence.html#why-you-cannot-just-subtract-twice",
+    "href": "08-convergence.html#why-you-cannot-just-subtract-twice",
+    "title": "8  Why one subtraction is not enough",
+    "section": "",
+    "text": "The general point\n\n\n\nTwo-way demeaning is only exact on a balanced panel. On anything real it is an iteration, and software that does it properly is doing more than the formula in the textbook suggests. Worth knowing before you hand-roll it.",
+    "crumbs": [
+      "<span class='chapter-number'>8</span>  <span class='chapter-title'>Why one subtraction is not enough</span>"
+    ]
+  },
+  {
+    "objectID": "08-convergence.html#the-panel-is-lopsided-and-that-is-the-whole-reason",
+    "href": "08-convergence.html#the-panel-is-lopsided-and-that-is-the-whole-reason",
+    "title": "8  Why one subtraction is not enough",
+    "section": "8.2 The panel is lopsided, and that is the whole reason",
+    "text": "8.2 The panel is lopsided, and that is the whole reason\n“Unbalanced” is a dry word for something quite dramatic here. Accounts enter and leave the sample at different times, so the number of them observed in a given calendar month, and the share of those that have had an increase, both move a great deal.\n\n\n\n\n\n\n\n\nFigure 8.1: Each bubble is one calendar month. Size is how many accounts were observed in it.\n\n\n\n\n\nOn a balanced panel — every account present in every month — subtracting account means would leave the month means alone, and one pass would be exact. Here the months an account appears in are not a random sample of all months, so the two subtractions keep undoing each other.",
+    "crumbs": [
+      "<span class='chapter-number'>8</span>  <span class='chapter-title'>Why one subtraction is not enough</span>"
+    ]
+  },
+  {
+    "objectID": "08-convergence.html#watching-it-converge",
+    "href": "08-convergence.html#watching-it-converge",
+    "title": "8  Why one subtraction is not enough",
+    "section": "8.3 Watching it converge",
+    "text": "8.3 Watching it converge\nThe fix is to alternate: take out account means, take out month means, take out account means again, and keep going until neither move. It takes fewer rounds than you might expect.\n\ndemean &lt;- function(v, g) v - ave(v, g)\n\ny &lt;- d$dpd30; x &lt;- d$raised\npath &lt;- rbindlist(lapply(1:8, function(pass) {\n  y &lt;&lt;- demean(y, d$SK_ID_PREV); x &lt;&lt;- demean(x, d$SK_ID_PREV)   # accounts\n  y &lt;&lt;- demean(y, d$MONTHS_BALANCE); x &lt;&lt;- demean(x, d$MONTHS_BALANCE)   # months\n  data.table(pass = pass, est = 100 * sum(x * y) / sum(x * x))\n}))\n\n\n\n\n\n\n\n\n\nFigure 8.2: The estimate after each round of alternating subtraction.\n\n\n\n\n\nOne round leaves you at +0.120 pp — already the right sign, but 39% too big. By round 5 it agrees with fixest to four decimal places.\nNote that this is a sequential round: accounts first, then months. The -0.676 pp above came from the simultaneous shortcut — subtract both means and add the grand mean back — which on an unbalanced panel is worse still. Neither is the estimator. The estimator is the loop.\nThat is the whole difference between the formula and the estimator. The textbook writes the within-transformation as one subtraction because on a balanced panel it is one. Software that handles real data runs it as a loop, and this is the loop.\nThat is the estimate. Now, why believe it?\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from 08-convergence.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>8</span>  <span class='chapter-title'>Why one subtraction is not enough</span>"
+    ]
+  },
+  {
+    "objectID": "09-why-believe.html",
+    "href": "09-why-believe.html",
+    "title": "9  Why believe it",
+    "section": "",
+    "text": "9.1 It appears only after the increase\nThe number is small and it came out of a long chain of subtractions. Two checks are worth running before trusting it, and both ask the same thing: does it behave the way a real effect would behave?\nIf this were selection dressed up as an effect — accounts already drifting into trouble, and the lender happening to raise their limits — the drift would be visible before the event too. So estimate a separate coefficient for each month around the increase instead of one average.\nks &lt;- setdiff(-6:8, -1)                     # month -1 is the baseline\nfor (kk in ks) d[, paste0(\"m\", kk + 9) := as.integer(!is.na(k) & k == kk)]\nterms_ &lt;- paste0(\"m\", ks + 9)\n\nby_month &lt;- feols(\n  as.formula(paste(\"dpd30 ~\", paste(terms_, collapse = \" + \"),\n                   \"| SK_ID_PREV + MONTHS_BALANCE\")),\n  data = d, cluster = ~SK_ID_PREV)\n\nprof &lt;- data.table(k = ks, est = 100 * coef(by_month)[terms_], se = 100 * se(by_month)[terms_])\nprof &lt;- rbind(prof, data.table(k = -1L, est = 0, se = 0))[order(k)]\nFigure 9.1: One coefficient per month around the increase, relative to the month before it.\nEvery coefficient before the event sits within ±0.019 pp of zero and none is significant. After it, the effect grows month by month to +0.165 pp.\nThat shape is hard to fake. Selection produces a gap that is already there; it does not wait for the event and then ramp up over eight months.",
+    "crumbs": [
+      "<span class='chapter-number'>9</span>  <span class='chapter-title'>Why believe it</span>"
+    ]
+  },
+  {
+    "objectID": "09-why-believe.html#a-bigger-increase-does-more-damage",
+    "href": "09-why-believe.html#a-bigger-increase-does-more-damage",
+    "title": "9  Why believe it",
+    "section": "9.2 A bigger increase does more damage",
+    "text": "9.2 A bigger increase does more damage\nThe second check is dose. If limits cause arrears, doubling the size of the increase should do more than a 20% bump.\n\ndose &lt;- function(mask, label) {\n  m &lt;- feols(dpd30 ~ post | SK_ID_PREV + MONTHS_BALANCE, data = d[mask], cluster = ~SK_ID_PREV)\n  data.table(band = label, est = 100 * coef(m)[[\"post\"]], se = 100 * se(m)[[\"post\"]],\n             accounts = uniqueN(d[mask][treated == 1]$SK_ID_PREV))\n}\n# Controls carry multiple = NA and stay in every band; only the treated group changes.\ndoses &lt;- rbindlist(list(\n  dose(is.na(d$multiple) | d$multiple &lt;= 1.5,                    \"up to 1.5x\"),\n  dose(is.na(d$multiple) | d$multiple %between% c(1.5, 2.5),     \"1.5x to 2.5x\"),\n  dose(is.na(d$multiple) | d$multiple &gt; 2.5,                     \"more than 2.5x\")))\n\n\n\n\n\n\n\n\n\nFigure 9.2: The same model, run separately by how large the increase was.\n\n\n\n\n\n+0.030 pp for a small increase, +0.119 pp for a large one — about 4.0 times as much. A monotone dose response is another thing ordinary customer selection does not produce.\nOne question left: what exactly is this number?\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from 09-why-believe.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>9</span>  <span class='chapter-title'>Why believe it</span>"
+    ]
+  },
+  {
+    "objectID": "10-what-it-is.html",
+    "href": "10-what-it-is.html",
+    "title": "10  What the number is, and what it is not",
+    "section": "",
+    "text": "10.1 The answer\nRunning on a raised credit limit increases the chance of being 30+ days past due by +0.086 percentage points (SE 0.017, t = 5.0), against a base rate of 1.58%.\nSmall in absolute terms, and the opposite sign to where we started 1.58 pp away on chapter 2. ## What the number is, and what it is not\nThe estimate is an average effect on the treated. It describes what happened to the 13,819 accounts that actually received an increase.\nThat distinction has teeth here, because we know exactly how unlike the rest of the book those accounts are — chapter 2 put them at 0.022% delinquency against 1.669% for the others. So:",
+    "crumbs": [
+      "<span class='chapter-number'>10</span>  <span class='chapter-title'>What the number is, and what it is not</span>"
+    ]
+  },
+  {
+    "objectID": "10-what-it-is.html#the-answer",
+    "href": "10-what-it-is.html#the-answer",
+    "title": "10  What the number is, and what it is not",
+    "section": "",
+    "text": "It answers: for a customer like the ones we have been raising limits for, what does another increase cost? Good enough to price the decision you are already making.\nIt does not answer: what would happen if we raised limits across the whole book? The accounts nobody raised are different in ways we cannot measure, which is the entire finding of chapters 1 and 2. Extrapolating onto them would repeat the mistake.\n\n\n\n\n\n\n\nIs this comparable to the pooled OLS coefficient?\n\n\n\nIn units, yes. Both are linear probability models, so both are in percentage points of delinquency, and they belong on the same axis — which is why the chart on the overview puts all four together.\nAs quantities, no. The -1.585 pp from chapter 1 is not a bad estimate of the same thing; it estimates something else. It is a correct description of an association in this book: account-months on a raised limit really do show less delinquency than the rest. What it is not is the effect of raising a limit. Calling it “wrong” throughout is shorthand for “wrong answer to the question we asked”, not “badly computed”.\nKeeping those apart matters when someone hands you a model. The question is rarely whether the number is calculated correctly. It is almost always which quantity it is a number for.",
+    "crumbs": [
+      "<span class='chapter-number'>10</span>  <span class='chapter-title'>What the number is, and what it is not</span>"
+    ]
+  },
+  {
+    "objectID": "10-what-it-is.html#what-this-still-does-not-settle",
+    "href": "10-what-it-is.html#what-this-still-does-not-settle",
+    "title": "10  What the number is, and what it is not",
+    "section": "10.2 What this still does not settle",
+    "text": "10.2 What this still does not settle\nA fixed effect removes what is constant. It does nothing about what moves. If the lender raised limits in response to something that itself foreshadowed trouble — a jump in spending, a change in circumstances — that something is still in the residual, and this design cannot see it.\nThe flat pre-period above is reassuring but it is not proof. It says the treated accounts were not already drifting on the outcome we happen to measure. Something could still have moved in the months before the increase that this data does not record, and that the lender was reacting to.\nTwo more things are outside what was done here.\nThe timing chart is a diagnostic, not the estimator. Reading a profile like that properly — choosing the comparison group, handling the fact that different accounts get treated in different months, testing the pre-period as a formal assumption rather than eyeballing it — is its own method, with its own literature and its own failure modes. It gets a separate repository.\nThe effect is small and this is one dataset. +0.086 pp on a base of 1.58% is real and precisely estimated, and it is still one product, one lender, one stretch of time. Nothing here says the same number would appear elsewhere.\n\n\n\n\n\n\nWhere this chapter’s code lives\n\n\n\n\n\nEverything above runs from 10-what-it-is.qmd. Shared setup &lt;80&gt;&lt;94&gt; the data loader, the plot theme and the inline formatters &lt;80&gt;&lt;94&gt; is in R/_common.R. The panel itself is built by R/01-build.R.",
+    "crumbs": [
+      "<span class='chapter-number'>10</span>  <span class='chapter-title'>What the number is, and what it is not</span>"
+    ]
+  }
+]

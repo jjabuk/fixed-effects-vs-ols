@@ -1,0 +1,25 @@
+# Kaggle data is not redistributable — build it locally with R/00-download.R
+kaggle/
+data/
+
+# Never commit credentials
+.env
+*.env
+.Renviron
+
+# Quarto. docs/ IS committed — it is the published site. _freeze/ is only a
+# local render cache.
+.quarto/
+_site/
+_freeze/
+*.knit.md
+/*.html
+/*_files/
+
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+.DS_Store
+
+/.quarto/
